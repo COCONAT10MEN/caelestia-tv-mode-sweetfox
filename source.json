@@ -1,0 +1,154 @@
+{
+  "id": "sweetfox",
+  "name": "SweetFox",
+  "icon": "icon.svg",
+  "version": "1.2",
+  "description": "Movies and TV shows from SweetFox: trending, hidden gems, streaming services, 4K/HD playback, multi-server failover, subtitles, and Skip intro.",
+  "kinds": [
+    "movie",
+    "show"
+  ],
+  "search": true,
+  "rows": true,
+  "filters": [
+    {
+      "id": "order",
+      "label": "Order",
+      "choices": [
+        { "id": "popular", "label": "Popular" },
+        { "id": "trending", "label": "Trending" },
+        { "id": "rating", "label": "Top rated" },
+        { "id": "newest", "label": "Newest first" },
+        { "id": "oldest", "label": "Oldest first" },
+        { "id": "az", "label": "A to Z" }
+      ],
+      "default": "popular"
+    },
+    {
+      "id": "service",
+      "label": "Service",
+      "choices": [
+        { "id": "any", "label": "Any" },
+        { "id": "8", "label": "Netflix" },
+        { "id": "9", "label": "Prime Video" },
+        { "id": "337", "label": "Disney+" },
+        { "id": "1899", "label": "HBO Max" },
+        { "id": "15", "label": "Hulu" },
+        { "id": "350", "label": "Apple TV+" },
+        { "id": "531", "label": "Paramount+" },
+        { "id": "386", "label": "Peacock" },
+        { "id": "283", "label": "Crunchyroll" },
+        { "id": "43", "label": "Starz" },
+        { "id": "526", "label": "AMC+" },
+        { "id": "11", "label": "MUBI" },
+        { "id": "99", "label": "Shudder" },
+        { "id": "151", "label": "BritBox" }
+      ],
+      "default": "any"
+    },
+    {
+      "id": "genre",
+      "label": "Genre",
+      "choices": [
+        { "id": "any", "label": "Any" },
+        { "id": "action", "label": "Action" },
+        { "id": "adventure", "label": "Adventure" },
+        { "id": "animation", "label": "Animation" },
+        { "id": "comedy", "label": "Comedy" },
+        { "id": "crime", "label": "Crime" },
+        { "id": "documentary", "label": "Documentary" },
+        { "id": "drama", "label": "Drama" },
+        { "id": "family", "label": "Family" },
+        { "id": "fantasy", "label": "Fantasy" },
+        { "id": "history", "label": "History" },
+        { "id": "horror", "label": "Horror" },
+        { "id": "music", "label": "Music" },
+        { "id": "mystery", "label": "Mystery" },
+        { "id": "romance", "label": "Romance" },
+        { "id": "scifi", "label": "Sci-Fi" },
+        { "id": "thriller", "label": "Thriller" },
+        { "id": "war", "label": "War" },
+        { "id": "western", "label": "Western" }
+      ],
+      "default": "any"
+    },
+    {
+      "id": "decade",
+      "label": "Era",
+      "choices": [
+        { "id": "any", "label": "Any time" },
+        { "id": "2020s", "label": "2020s" },
+        { "id": "2010s", "label": "2010s" },
+        { "id": "2000s", "label": "2000s" },
+        { "id": "1990s", "label": "1990s" },
+        { "id": "1980s", "label": "1980s" },
+        { "id": "classic", "label": "Before 1980" }
+      ],
+      "default": "any"
+    },
+    {
+      "id": "orig_lang",
+      "label": "Language",
+      "choices": [
+        { "id": "any", "label": "Any" },
+        { "id": "en", "label": "English" },
+        { "id": "ja", "label": "Japanese" },
+        { "id": "ko", "label": "Korean" },
+        { "id": "es", "label": "Spanish" },
+        { "id": "fr", "label": "French" },
+        { "id": "de", "label": "German" },
+        { "id": "hi", "label": "Hindi" },
+        { "id": "zh", "label": "Chinese" },
+        { "id": "it", "label": "Italian" }
+      ],
+      "default": "any"
+    }
+  ],
+  "settings": [
+    {
+      "id": "server",
+      "label": "Server",
+      "sub": "Default streaming server (can also be switched per title)",
+      "choices": [
+        { "id": "auto", "label": "Auto (Best available)" },
+        { "id": "jennifer", "label": "Jennifer 4K" },
+        { "id": "zendaya", "label": "Zendaya" },
+        { "id": "sadie", "label": "Sadie" },
+        { "id": "berlin", "label": "Berlin" }
+      ],
+      "default": "auto"
+    },
+    {
+      "id": "uhd",
+      "label": "4K / UHD",
+      "sub": "Prefer 4K streams when available",
+      "choices": [
+        { "id": "on", "label": "On (Prefer 4K)" },
+        { "id": "off", "label": "Off (Prefer 1080p)" }
+      ],
+      "default": "on"
+    },
+    {
+      "id": "sub_lang",
+      "label": "Subtitles",
+      "sub": "Which external subtitle tracks to attach",
+      "choices": [
+        { "id": "all", "label": "All languages" },
+        { "id": "en", "label": "English" },
+        { "id": "ar", "label": "Arabic" },
+        { "id": "es", "label": "Spanish" },
+        { "id": "fr", "label": "French" },
+        { "id": "de", "label": "German" },
+        { "id": "pt", "label": "Portuguese" },
+        { "id": "hi", "label": "Hindi" },
+        { "id": "off", "label": "Off" }
+      ],
+      "default": "all"
+    }
+  ],
+  "protocol": 1,
+  "command": [
+    "python3",
+    "source.py"
+  ]
+}
