@@ -46,7 +46,7 @@ UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-API_UA = "caelestia-tv-mode-sweetfox/1.3"
+API_UA = "caelestia-tv-mode-sweetfox/1.4"
 
 ROWS_TTL = 1800               # 30 minutes
 ANILIST_TTL = 30 * 24 * 3600
@@ -738,7 +738,7 @@ def aniskip_lookup(title, season_num, ep_num, video_dur):
     req_len = int(round(video_dur))
     dur_bucket = int(round(video_dur / 5.0) * 5)
     cache_sk = read_json("aniskip.json") or {}
-    skey = f"v4:{mal_id}:{ep_num}:{dur_bucket}"
+    skey = f"v5:{mal_id}:{ep_num}:{dur_bucket}"
     shit = cache_sk.get(skey)
     if isinstance(shit, dict) and now - int(shit.get("at") or 0) < ANISKIP_TTL:
         return shit.get("intro"), shit.get("outro")
@@ -759,7 +759,7 @@ def aniskip_lookup(title, season_num, ep_num, video_dur):
                 st = int(round(float(iv.get("startTime") or 0)))
                 en = int(round(float(iv.get("endTime") or 0)))
                 ln = int(round(float(res.get("episodeLength") or 0)))
-                if ln > 0 and abs(video_dur - ln) > 15:
+                if ln > 0 and abs(video_dur - ln) > 25:
                     continue
                 if st >= video_dur or en > video_dur + 10:
                     continue
