@@ -46,7 +46,7 @@ UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-API_UA = "caelestia-tv-mode-sweetfox/1.2"
+API_UA = "caelestia-tv-mode-sweetfox/1.3"
 
 ROWS_TTL = 1800               # 30 minutes
 ANILIST_TTL = 30 * 24 * 3600
@@ -645,7 +645,7 @@ def fetch_external_subtitles(kind, tid, season=0, episode=0):
 
 
 def fetch_sweetfox_segments(kind, tid, season=0, episode=0):
-    """Query SweetFox's /api/segments for intro & outro; fall back to AniSkip for anime."""
+    """Query SweetFox's /api/segments for intro & outro."""
     qs = (
         f"tmdbId={tid}&type=tv&season={season}&episode={episode}"
         if kind == "tv"
@@ -676,19 +676,34 @@ def fetch_sweetfox_segments(kind, tid, season=0, episode=0):
     except Exception:
         pass
 
-    if intro or outro:
-        return intro, outro
-
-    # Fallback for Japanese anime TV shows via AniList + AniSkip
-    if kind == "tv" and episode > 0:
-        meta_cache = read_json("show_meta.json") or {}
-        info = meta_cache.get(str(tid))
-        if isinstance(info, dict) and info.get("anime") and info.get("title"):
-            return aniskip_lookup(info["title"], season, episode)
-    return None, None
+    return intro, outro
 
 
-def aniskip_lookup(title, season_num, ep_num):
+def hls_duration(url, headers):
+    """Best-effort total duration in seconds from an HLS media playlist."""
+    if not url or ".m3u8" not in url.lower():
+        return 0.0
+    try:
+        _, final_url, body = http_get_text(url, headers=headers, timeout=6)
+        if "#EXT-X-STREAM-INF:" in body:
+            lines = [l.strip() for l in body.splitlines() if l.strip()]
+            for i, line in enumerate(lines):
+                if line.startswith("#EXT-X-STREAM-INF:") and i + 1 < len(lines):
+                    _, _, body = http_get_text(urllib.parse.urljoin(final_url, lines[i + 1]), headers=headers, timeout=6)
+                    break
+        if "#EXTINF:" in body:
+            total = sum(float(m.group(1)) for m in re.finditer(r"#EXTINF:([0-9.]+)", body))
+            if 10.0 <= total <= 36000.0:
+                return total
+    except Exception:
+        pass
+    return 0.0
+
+
+def aniskip_lookup(title, season_num, ep_num, video_dur):
+    """Best-effort AniSkip lookup matched against the resolved video's real duration."""
+    if not title or ep_num <= 0 or video_dur < 60:
+        return None, None
     cache_al = read_json("anilist.json") or {}
     now = int(time.time())
     key = f"{re.sub(r'[^a-z0-9]+', '', title.lower())}::s{season_num}"
@@ -720,8 +735,10 @@ def aniskip_lookup(title, season_num, ep_num):
     if mal_id <= 0:
         return None, None
 
+    req_len = int(round(video_dur))
+    dur_bucket = int(round(video_dur / 5.0) * 5)
     cache_sk = read_json("aniskip.json") or {}
-    skey = f"v2:{mal_id}:{ep_num}"
+    skey = f"v4:{mal_id}:{ep_num}:{dur_bucket}"
     shit = cache_sk.get(skey)
     if isinstance(shit, dict) and now - int(shit.get("at") or 0) < ANISKIP_TTL:
         return shit.get("intro"), shit.get("outro")
@@ -730,8 +747,8 @@ def aniskip_lookup(title, season_num, ep_num):
     outro = None
     try:
         req = urllib.request.Request(
-            f"https://api.aniskip.com/v2/skip-times/{mal_id}/{ep_num}?types=op&types=ed&episodeLength=0",
-            headers={"User-Agent": API_UA},
+            f"https://api.aniskip.com/v2/skip-times/{mal_id}/{ep_num}?types=op&types=ed&episodeLength={req_len}",
+            headers={"User-Agent": API_UA, "Accept": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=2.5) as r:
             d = json.loads(r.read().decode("utf-8"))
@@ -741,13 +758,21 @@ def aniskip_lookup(title, season_num, ep_num):
                 iv = res.get("interval") or {}
                 st = int(round(float(iv.get("startTime") or 0)))
                 en = int(round(float(iv.get("endTime") or 0)))
+                ln = int(round(float(res.get("episodeLength") or 0)))
+                if ln > 0 and abs(video_dur - ln) > 15:
+                    continue
+                if st >= video_dur or en > video_dur + 10:
+                    continue
                 if en > st >= 0:
                     if stype == "op" and intro is None:
                         intro = {"start": st, "end": en}
                     elif stype == "ed" and outro is None:
-                        outro = {"start": st, "end": en}
+                        outro = {"start": st, "end": en, **({"length": ln} if ln >= en else {})}
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            return None, None
     except Exception:
-        pass
+        return None, None
     cache_sk[skey] = {"at": now, "intro": intro, "outro": outro}
     write_json("aniskip.json", cache_sk)
     return intro, outro
@@ -863,6 +888,7 @@ def resolve_jennifer(kind, tid, season, episode, uhd_on):
         "headers": hdrs,
         "qualities": qualities,
         "subtitles": subs,
+        "duration": float(d.get("duration_ms") or 0) / 1000.0,
     }
 
 
@@ -1012,6 +1038,17 @@ def cmd_stream(media_kind, remote_id, opts):
         except Exception:
             intro, outro = None, None
     bg_ex.shutdown(wait=False)
+
+    # Duration-matched AniSkip fallback for Japanese anime episodes when /api/segments has none
+    if not intro and not outro and kind == "tv" and episode > 0:
+        meta_cache = read_json("show_meta.json") or {}
+        info = meta_cache.get(str(tid))
+        if isinstance(info, dict) and info.get("anime") and info.get("title"):
+            video_dur = float(picked.get("duration") or 0.0)
+            if video_dur < 60:
+                video_dur = hls_duration(picked.get("url") or "", picked.get("headers") or {})
+            if video_dur >= 60:
+                intro, outro = aniskip_lookup(info["title"], season, episode, video_dur)
 
     out = {
         "url": picked["url"],
