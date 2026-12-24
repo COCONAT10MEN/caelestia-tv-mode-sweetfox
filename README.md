@@ -3,7 +3,7 @@
 A source plugin for [Caelestia TV Mode](https://github.com/COCONAT10MEN/caelestia-tv-mode)
 that brings [SweetFox](https://sweetfox.st/) — movies and TV shows — into Watch.
 
-✅ Tested with TV mode 3.2.0
+✅ Tested with TV mode 3.4.1
 
 ## Install
 
@@ -39,7 +39,8 @@ added from it stay in your library, and downloads stay on disk.
 - Filters: Order, Streaming Service (Netflix, Prime Video, Disney+, HBO Max, Hulu, Apple TV+, Paramount+, Peacock, Crunchyroll, Starz, AMC+, MUBI, Shudder, BritBox), 18 Genres, Era/Decade, and Original Language
 - Settings: Default server (Auto / Jennifer 4K / Zendaya / Sadie / Berlin), 4K / UHD preference, Subtitle language
 - Per-title option: Server switcher beside Play on every movie and show
-- 4K & HD multi-resolution streaming and downloads, multi-language VTT subtitles, Skip intro, and Skip credits
+- 4K & HD multi-resolution streaming and downloads, and multi-language VTT subtitles
+- Skip intro and Skip credits are found by TV Mode itself (3.3 and newer), for every source
 
 ## License
 
