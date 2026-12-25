@@ -117,6 +117,49 @@ LANG_CODE_MAP = {
     "romanian": "ro", "ron": "ro", "rum": "ro", "ro": "ro",
     "czech": "cs", "ces": "cs", "cze": "cs", "cs": "cs",
     "hungarian": "hu", "hun": "hu", "hu": "hu",
+    "bulgarian": "bg", "bul": "bg", "bg": "bg",
+    "croatian": "hr", "hrv": "hr", "hr": "hr",
+    "serbian": "sr", "srp": "sr", "sr": "sr",
+    "bosnian": "bs", "bos": "bs", "bs": "bs",
+    "slovak": "sk", "slk": "sk", "slo": "sk", "sk": "sk",
+    "slovenian": "sl", "slv": "sl", "sl": "sl",
+    "macedonian": "mk", "mkd": "mk", "mac": "mk", "mk": "mk",
+    "albanian": "sq", "sqi": "sq", "alb": "sq", "sq": "sq",
+    "danish": "da", "dan": "da", "da": "da",
+    "norwegian": "no", "nor": "no", "nob": "no", "no": "no",
+    "finnish": "fi", "fin": "fi", "fi": "fi",
+    "icelandic": "is", "isl": "is", "ice": "is", "is": "is",
+    "estonian": "et", "est": "et", "et": "et",
+    "latvian": "lv", "lav": "lv", "lv": "lv",
+    "lithuanian": "lt", "lit": "lt", "lt": "lt",
+    "catalan": "ca", "cat": "ca", "ca": "ca",
+    "basque": "eu", "eus": "eu", "baq": "eu", "eu": "eu",
+    "galician": "gl", "glg": "gl", "gl": "gl",
+    "malay": "ms", "msa": "ms", "may": "ms", "ms": "ms",
+    "filipino": "tl", "tagalog": "tl", "fil": "tl", "tgl": "tl", "tl": "tl",
+    "bengali": "bn", "bangla": "bn", "ben": "bn", "bn": "bn",
+    "tamil": "ta", "tam": "ta", "ta": "ta",
+    "telugu": "te", "tel": "te", "te": "te",
+    "malayalam": "ml", "mal": "ml", "ml": "ml",
+    "kannada": "kn", "kan": "kn", "kn": "kn",
+    "marathi": "mr", "mar": "mr", "mr": "mr",
+    "punjabi": "pa", "pan": "pa", "pa": "pa",
+    "urdu": "ur", "urd": "ur", "ur": "ur",
+    "sinhala": "si", "sinhalese": "si", "sin": "si", "si": "si",
+    "nepali": "ne", "nep": "ne", "ne": "ne",
+    "burmese": "my", "mya": "my", "bur": "my", "my": "my",
+    "khmer": "km", "khm": "km", "km": "km",
+    "kurdish": "ku", "kur": "ku", "ku": "ku",
+    "georgian": "ka", "kat": "ka", "geo": "ka", "ka": "ka",
+    "armenian": "hy", "hye": "hy", "arm": "hy", "hy": "hy",
+    "azerbaijani": "az", "aze": "az", "az": "az",
+    "kazakh": "kk", "kaz": "kk", "kk": "kk",
+    "mongolian": "mn", "mon": "mn", "mn": "mn",
+    "swahili": "sw", "swa": "sw", "sw": "sw",
+    "afrikaans": "af", "afr": "af", "af": "af",
+    "brazilian": "pt",
+    "mandarin": "zh",
+    "cantonese": "zh",
 }
 
 
@@ -592,7 +635,8 @@ def normalize_lang(raw):
         return LANG_CODE_MAP[s]
     if first in LANG_CODE_MAP:
         return LANG_CODE_MAP[first]
-    return first[:2] if len(first) >= 2 else "en"
+    # A short code is passed on; a name nobody knows is not cut into a wrong language ("Croatian" is not "cr").
+    return first if len(first) in (2, 3) else "und"
 
 
 def fetch_external_subtitles(kind, tid, season=0, episode=0):

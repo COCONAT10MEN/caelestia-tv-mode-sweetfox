@@ -2,7 +2,7 @@
   "id": "sweetfox",
   "name": "SweetFox",
   "icon": "icon.svg",
-  "version": "1.5",
+  "version": "1.6",
   "description": "Movies and TV shows from SweetFox: trending, hidden gems, streaming services, 4K/HD playback, multi-server failover, and subtitles.",
   "kinds": [
     "movie",
