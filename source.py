@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""SweetFox (https://sweetfox.st/) source plugin for Caelestia TV Mode 3.2 (protocol 1).
+"""SweetFox (https://sweetfox.st/) source plugin for Caelestia TV Mode 3.5 / 4.0 (protocol 1).
+
+Works on both PC (CLI command) and Android (answer(args, tv) entrypoint, stdlib only).
 
 Full SweetFox experience in TV Mode:
   - Both Movies and TV Shows via SweetFox's /tmdb/ proxy (no TMDB API key required)
@@ -9,17 +11,17 @@ Full SweetFox experience in TV Mode:
     Hulu, Apple TV+, Paramount+, Peacock, Crunchyroll, Starz, AMC+, MUBI, Shudder, BritBox),
     Genre, Era/Decade, and Original Language
   - Global Settings & Per-Title Server switcher (Auto, Jennifer 4K, Zendaya, Sadie, Berlin)
-  - Multi-resolution playback & download qualities, and multi-language VTT subtitles
+  - Trailers, opening videos, season art, multi-resolution playback/downloads, and subtitles
 
 Commands (Caelestia TV Mode source plugin protocol v1):
-  python3 source.py rows                     -> {"rows": [{"title", "items"}, ...]}
-  python3 source.py movies [<page>]          -> {"items": [...], "next": <page> | null}
-  python3 source.py shows [<page>]           -> {"items": [...], "next": <page> | null}
-  python3 source.py movie <id>               -> one movie with options
-  python3 source.py show <id>                -> one show with seasons, episodes, and options
-  python3 source.py search <words> [<page>]  -> {"items": [...], "next": <page> | null}
-  python3 source.py stream movie <id>        -> {"url", "headers", "subtitles", "qualities"}
-  python3 source.py stream episode <id>      -> {"url", "headers", "subtitles", "qualities"}
+  rows                     -> {"rows": [{"title", "items"}, ...]}
+  movies [<page>]          -> {"items": [...], "next": <page> | null}
+  shows [<page>]           -> {"items": [...], "next": <page> | null}
+  movie <id>               -> one movie with trailer and options
+  show <id>                -> one show with seasons, episodes, trailer/intro, and options
+  search <words> [<page>]  -> {"items": [...], "next": <page> | null}
+  stream movie <id>        -> {"url", "headers", "subtitles", "qualities"}
+  stream episode <id>      -> {"url", "headers", "subtitles", "qualities"}
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -29,13 +31,11 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.environ.get("TV_SOURCE_CACHE") or os.path.join(HERE, ".cache")
 
 SWEETFOX = "https://sweetfox.st"
 IMG_BASE = "https://image.tmdb.org/t/p"
@@ -48,6 +48,8 @@ UA = (
 
 ROWS_TTL = 1800               # 30 minutes
 HTTP_TIMEOUT = 15
+
+_CACHE_LOCK = threading.Lock()
 
 # Unified genre slug -> (movie_tmdb_id, tv_tmdb_id)
 GENRE_FILTER_MAP = {
@@ -165,48 +167,42 @@ LANG_CODE_MAP = {
 
 # ===================================================================== protocol helpers
 
-def answer(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
-    sys.exit(0)
+class PluginError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = str(code or "failed")
+        self.message = str(message or "")[:200]
 
 
 def fail(code, message):
-    answer({"error": {"code": code, "message": message}})
-
-
-def load_options():
-    try:
-        raw = json.loads(os.environ.get("TV_OPTIONS") or "{}")
-        return raw if isinstance(raw, dict) else {}
-    except ValueError:
-        return {}
+    raise PluginError(code, message)
 
 
 # ===================================================================== cache helpers
 
-def cache_path(name):
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    return os.path.join(CACHE_DIR, name)
+def cache_path(cache_dir, name):
+    os.makedirs(cache_dir, exist_ok=True)
+    return os.path.join(cache_dir, name)
 
 
-def read_json(name):
+def read_json(cache_dir, name):
     try:
-        with open(cache_path(name), encoding="utf-8") as f:
+        with open(cache_path(cache_dir, name), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
 
 
-def write_json(name, obj):
-    try:
-        p = cache_path(name)
-        tmp = f"{p}.{os.getpid()}.part"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, p)
-    except OSError:
-        pass
+def write_json(cache_dir, name, obj):
+    with _CACHE_LOCK:
+        try:
+            p = cache_path(cache_dir, name)
+            tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.part"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, p)
+        except OSError:
+            pass
 
 
 # ===================================================================== HTTP & TMDB proxy
@@ -386,13 +382,41 @@ def build_discover_params(kind, page, opts):
     return ("discover/movie" if is_movie else "discover/tv"), params
 
 
+def extract_tmdb_videos(raw):
+    """Pick the best YouTube trailer and opening video from TMDB append_to_response=videos."""
+    vids = (raw.get("videos") or {}).get("results") or []
+    trailers = []
+    intros = []
+    for idx, v in enumerate(vids):
+        if not isinstance(v, dict):
+            continue
+        if str(v.get("site") or "").lower() != "youtube":
+            continue
+        key = str(v.get("key") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", key):
+            continue
+        vtype = str(v.get("type") or "").strip().lower()
+        official = 1 if v.get("official") else 0
+        url = f"https://www.youtube.com/watch?v={key}"
+        if vtype == "trailer":
+            trailers.append((2, official, -idx, url))
+        elif vtype == "teaser":
+            trailers.append((1, official, -idx, url))
+        elif vtype == "opening credits":
+            intros.append((official, -idx, url))
+
+    trailer = max(trailers)[3] if trailers else ""
+    intro = max(intros)[2] if intros else ""
+    return trailer, intro
+
+
 # ===================================================================== rows, lists, search, details
 
-def cmd_rows(opts):
-    cached = read_json("rows.json")
+def cmd_rows(opts, cache_dir):
+    cached = read_json(cache_dir, "rows.json")
     now = int(time.time())
     if isinstance(cached, dict) and cached.get("rows") and now - int(cached.get("at") or 0) < ROWS_TTL:
-        answer({"rows": cached["rows"]})
+        return {"rows": cached["rows"]}
 
     row_specs = [
         ("Trending Today", "trending/all/day", {}, None),
@@ -459,11 +483,11 @@ def cmd_rows(opts):
 
     if not rows:
         if isinstance(cached, dict) and cached.get("rows"):
-            answer({"rows": cached["rows"]})
+            return {"rows": cached["rows"]}
         fail("unavailable", "Could not load rows from SweetFox.")
 
-    write_json("rows.json", {"at": now, "rows": rows})
-    answer({"rows": rows})
+    write_json(cache_dir, "rows.json", {"at": now, "rows": rows})
+    return {"rows": rows}
 
 
 def cmd_list(kind, page_arg, opts):
@@ -485,7 +509,7 @@ def cmd_list(kind, page_arg, opts):
 
     total_pages = min(int(data.get("total_pages") or 1), 500)
     nxt = str(page + 1) if page < total_pages and items else None
-    answer({"items": items, "next": nxt})
+    return {"items": items, "next": nxt}
 
 
 def cmd_movie(mid, opts):
@@ -493,15 +517,20 @@ def cmd_movie(mid, opts):
     if not mid.isdigit():
         fail("not_found", "Invalid movie id.")
     try:
-        raw = tmdb_get(f"movie/{mid}")
+        raw = tmdb_get(f"movie/{mid}", {"append_to_response": "videos"})
     except Exception as e:
         map_network_error(e, "This movie is not available on SweetFox.")
 
     item = format_list_item(raw, "movie", include_kind=False)
     if not item:
         fail("not_found", "This movie is not available on SweetFox.")
+    trailer, intro = extract_tmdb_videos(raw)
+    if trailer:
+        item["trailer"] = trailer
+    if intro:
+        item["intro"] = intro
     item["options"] = title_server_options(opts)
-    answer(item)
+    return item
 
 
 def cmd_show(tid, opts):
@@ -509,7 +538,7 @@ def cmd_show(tid, opts):
     if not tid.isdigit():
         fail("not_found", "Invalid show id.")
     try:
-        raw = tmdb_get(f"tv/{tid}")
+        raw = tmdb_get(f"tv/{tid}", {"append_to_response": "videos"})
     except Exception as e:
         map_network_error(e, "This show is not available on SweetFox.")
 
@@ -554,12 +583,16 @@ def cmd_show(tid, opts):
             })
         if not eps:
             return None
-        return {
+        season_obj = {
             "number": snum,
             "name": (sd.get("name") or smeta.get("name") or f"Season {snum}").strip(),
             "poster": tmdb_img(sd.get("poster_path") or smeta.get("poster_path"), "w500"),
             "episodes": eps,
         }
+        s_bg = tmdb_img(sd.get("backdrop_path") or smeta.get("backdrop_path"), "w1280")
+        if s_bg:
+            season_obj["backdrop"] = s_bg
+        return season_obj
 
     seasons = []
     with ThreadPoolExecutor(max_workers=min(8, max(1, len(target_seasons)))) as ex:
@@ -572,15 +605,19 @@ def cmd_show(tid, opts):
 
     seasons.sort(key=lambda s: s["number"])
     item["seasons"] = seasons
+    trailer, intro = extract_tmdb_videos(raw)
+    if trailer:
+        item["trailer"] = trailer
+    if intro:
+        item["intro"] = intro
     item["options"] = title_server_options(opts)
-
-    answer(item)
+    return item
 
 
 def cmd_search(query, page_arg, opts):
     q = (query or "").strip()
     if not q:
-        answer({"items": [], "next": None})
+        return {"items": [], "next": None}
     page = int(page_arg) if page_arg and page_arg.isdigit() and int(page_arg) > 0 else 1
 
     try:
@@ -621,7 +658,7 @@ def cmd_search(query, page_arg, opts):
 
     total_pages = min(int(data.get("total_pages") or 1), 50)
     nxt = str(page + 1) if page < total_pages else None
-    answer({"items": items, "next": nxt})
+    return {"items": items, "next": nxt}
 
 
 # ===================================================================== subtitles
@@ -674,7 +711,7 @@ def fetch_external_subtitles(kind, tid, season=0, episode=0):
 
 def res_label_from_dims(w, h):
     if w >= 3000 or h >= 2000:
-        return "4K"
+        return "2160p"
     if w >= 2200 or h >= 1300:
         return "1440p"
     if w >= 1600 or h >= 900:
@@ -764,7 +801,7 @@ def resolve_jennifer(kind, tid, season, episode, uhd_on):
             add_q(hls_lbl, hls_url)
 
     # Pick Auto URL based on 4K/UHD preference
-    if remux_url and (uhd_on or orig_label != "4K" or not hls_url):
+    if remux_url and (uhd_on or orig_label != "2160p" or not hls_url):
         chosen = remux_url
     else:
         chosen = hls_url or remux_url
@@ -780,7 +817,6 @@ def resolve_jennifer(kind, tid, season, episode, uhd_on):
         "headers": hdrs,
         "qualities": qualities,
         "subtitles": subs,
-        "duration": float(d.get("duration_ms") or 0) / 1000.0,
     }
 
 
@@ -928,34 +964,54 @@ def cmd_stream(media_kind, remote_id, opts):
         "subtitles": merged_subs[:20],
         "qualities": (picked.get("qualities") or []) + extra_qualities,
     }
-    answer(out)
+    return out
 
 
-def main():
-    args = sys.argv[1:]
+def answer(args, tv):
+    """V4 plugin entrypoint (works on both Android and PC)."""
     if not args:
-        fail("failed", "No command given.")
+        return {"error": {"code": "failed", "message": "No command given."}}
 
-    opts = load_options()
-    cmd = args[0]
+    plugin_dir = getattr(tv, "dir", "") or os.path.dirname(os.path.abspath(__file__))
+    cache_dir = getattr(tv, "cache", "") or os.path.join(plugin_dir, ".cache")
+    raw_opts = getattr(tv, "options", None)
+    opts = dict(raw_opts) if isinstance(raw_opts, dict) else {}
 
-    if cmd == "rows":
-        cmd_rows(opts)
-    elif cmd == "movies":
-        cmd_list("movie", args[1] if len(args) > 1 else "", opts)
-    elif cmd == "shows":
-        cmd_list("show", args[1] if len(args) > 1 else "", opts)
-    elif cmd == "movie":
-        cmd_movie(args[1] if len(args) > 1 else "", opts)
-    elif cmd == "show":
-        cmd_show(args[1] if len(args) > 1 else "", opts)
-    elif cmd == "search":
-        cmd_search(args[1] if len(args) > 1 else "", args[2] if len(args) > 2 else "", opts)
-    elif cmd == "stream" and len(args) >= 3 and args[1] in ("movie", "episode"):
-        cmd_stream(args[1], args[2], opts)
-    else:
-        fail("failed", f"Unknown command: {' '.join(args)}")
+    try:
+        cmd = str(args[0])
+        if cmd == "rows":
+            return cmd_rows(opts, cache_dir)
+        if cmd == "movies":
+            return cmd_list("movie", args[1] if len(args) > 1 else "", opts)
+        if cmd == "shows":
+            return cmd_list("show", args[1] if len(args) > 1 else "", opts)
+        if cmd == "movie":
+            return cmd_movie(args[1] if len(args) > 1 else "", opts)
+        if cmd == "show":
+            return cmd_show(args[1] if len(args) > 1 else "", opts)
+        if cmd == "search":
+            return cmd_search(args[1] if len(args) > 1 else "", args[2] if len(args) > 2 else "", opts)
+        if cmd == "stream" and len(args) >= 3 and args[1] in ("movie", "episode"):
+            return cmd_stream(args[1], args[2], opts)
+        fail("failed", f"Unknown command: {' '.join(str(a) for a in args)}")
+    except PluginError as e:
+        return {"error": {"code": e.code, "message": e.message}}
 
 
 if __name__ == "__main__":
-    main()
+    from types import SimpleNamespace
+    _here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        _opts = json.loads(os.environ.get("TV_OPTIONS") or "{}")
+        if not isinstance(_opts, dict):
+            _opts = {}
+    except ValueError:
+        _opts = {}
+    _tv = SimpleNamespace(
+        options=_opts,
+        cache=os.environ.get("TV_SOURCE_CACHE") or os.path.join(_here, ".cache"),
+        dir=os.environ.get("TV_SOURCE_DIR") or _here,
+        device="pc",
+    )
+    sys.stdout.write(json.dumps(answer(sys.argv[1:], _tv), ensure_ascii=False) + "\n")
+    sys.stdout.flush()
